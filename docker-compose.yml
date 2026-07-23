@@ -54,6 +54,17 @@ services:
   web:
     build: ./tracking-service/client
 
+  # --- Metadata (Node / SQLite / Redis) ---
+  metadata-redis:
+    image: redis:7-alpine
+  metadata:
+    build: ./metadata-service
+    environment:
+      REDIS_URL: redis://metadata-redis:6379
+      PORT: 8084
+    depends_on:
+      - metadata-redis
+
   # --- The one front door ---
   gateway:
     image: nginx:1.27-alpine
@@ -65,4 +76,6 @@ services:
       - wallet
       - drivers
       - tracking
+      - metadata
       - web
+
