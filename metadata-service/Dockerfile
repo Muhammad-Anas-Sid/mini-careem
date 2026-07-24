@@ -1,4 +1,4 @@
-FROM node:20-slim
+FROM node:22-slim
 WORKDIR /app
 
 # Copy dependency definition first for layer caching
@@ -8,4 +8,4 @@ RUN npm install --omit=dev --no-audit --no-fund
 COPY . .
 
 EXPOSE 8084
-CMD ["node", "index.js"]
+CMD ["node", "--experimental-sqlite", "index.js"]

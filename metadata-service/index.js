@@ -10,7 +10,12 @@ const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
 const dbPath = process.env.DB_PATH || path.join(__dirname, 'metadata.db');
 
 const db = initDb(DatabaseSync, dbPath);
-const redis = new Redis(redisUrl);
+const redis = new Redis(redisUrl, {
+  connectTimeout: 1000,       // give up connecting after 1s instead of hanging
+  maxRetriesPerRequest: 1,    // fail a command after 1 retry instead of queuing forever
+  retryStrategy: () => null,  // don't keep trying to reconnect in the background
+  enableOfflineQueue: false,  // reject immediately if not connected, instead of queuing
+});
 
 redis.on('error', (err) => {
   console.warn('[Redis] Client error:', err.message);

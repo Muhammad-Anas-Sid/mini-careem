@@ -2,8 +2,8 @@
 
 A tiny ride-hailing app, built the way Careem rebuilt itself: as a **fleet of
 small services**, each owning its own data, its own stack, and its own fate.
-This repository is the hands-on companion to the *"Microservices: a
-philosophically different way of solving modern software problems"* talk.
+This repository is the hands-on companion to the _"Microservices: a
+philosophically different way of solving modern software problems"_ talk.
 
 The point of the demo is a single idea from the talk:
 
@@ -43,14 +43,14 @@ APIs.
 
 ---
 
-## The four services, and why each stack is the *only* sane choice
+## The four services, and why each stack is the _only_ sane choice
 
-| Service     | Owns              | Stack                          | Store          | Why                                                                                 |
-|-------------|-------------------|--------------------------------|----------------|-------------------------------------------------------------------------------------|
-| **Wallet**  | money / fares     | Java · Spring Boot             | MySQL          | Money needs ACID transactions and a double-entry ledger. Boring, battle-tested, relational. |
-| **Drivers** | driver profiles   | Python · Django                | MongoDB        | A bike, a car and a rickshaw driver share almost no fields. Profiles are documents, not rows. |
-| **Tracking**| live GPS location | JavaScript · Node + React      | Redis          | A GPS ping is stale in seconds. Persisting it wastes a database. Keep it in RAM with a TTL. |
-| **Metadata**| fare rates & surge| JavaScript · Node              | SQLite + Redis | Rush-hour traffic hits Redis RAM cache; SQLite acts as lightweight source of truth with write-through invalidation. |
+| Service      | Owns               | Stack                     | Store          | Why                                                                                                                 |
+| ------------ | ------------------ | ------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Wallet**   | money / fares      | Java · Spring Boot        | MySQL          | Money needs ACID transactions and a double-entry ledger. Boring, battle-tested, relational.                         |
+| **Drivers**  | driver profiles    | Python · Django           | MongoDB        | A bike, a car and a rickshaw driver share almost no fields. Profiles are documents, not rows.                       |
+| **Tracking** | live GPS location  | JavaScript · Node + React | Redis          | A GPS ping is stale in seconds. Persisting it wastes a database. Keep it in RAM with a TTL.                         |
+| **Metadata** | fare rates & surge | JavaScript · Node         | SQLite + Redis | Rush-hour traffic hits Redis RAM cache; SQLite acts as lightweight source of truth with write-through invalidation. |
 
 Each service is a self-contained project with its **own README** explaining its
 design in depth:
@@ -87,14 +87,14 @@ docker compose up --build
 This starts everything on one machine — all four services, their databases,
 the React UI, and the gateway — and wires them together:
 
-- App / UI:  <http://localhost:8080>
-- Wallet API:   <http://localhost:8080/api/wallet/health>
-- Drivers API:  <http://localhost:8080/api/drivers/health>
+- App / UI: <http://localhost:8080>
+- Wallet API: <http://localhost:8080/api/wallet/health>
+- Drivers API: <http://localhost:8080/api/drivers/health>
 - Tracking API: <http://localhost:8080/api/tracking/health>
 - Metadata API: <http://localhost:8080/api/metadata/health>
 
 > This all-in-one compose is a **convenience for local demos only**. In
-> production the services do *not* share a host — that would quietly recreate
+> production the services do _not_ share a host — that would quietly recreate
 > the monolith. See deployment below.
 
 ### Try it end to end
@@ -126,15 +126,15 @@ curl -s -XPUT localhost:8080/api/metadata/surge -H 'Content-Type: application/js
 Every service is unit-tested and each suite runs **without any external
 database** (they use in-memory test doubles):
 
-| Service     | Command (in the service dir)          | Framework                      | What it checks                                            |
-|-------------|----------------------------------------|--------------------------------|-----------------------------------------------------------|
-| Wallet      | `mvn test`                             | JUnit 5, Mockito, MockMvc, H2  | Ledger balances to zero, overdraft/validation, HTTP codes |
-| Drivers     | `python manage.py test`                | Django test runner + mongomock | Flexible document profiles, validation, CRUD, 404s        |
-| Tracking    | `cd server && npm test`                | Node built-in test runner      | TTL expiry, store ops, HTTP routing/validation            |
-| Tracking UI | `cd client && npm test`                | Vitest + Testing Library       | Coordinate projection, live map rendering, error state    |
-| Metadata    | `npm test`                             | Node built-in test runner      | Cache invalidation, fallbacks, route responses, input validation |
+| Service     | Command (in the service dir) | Framework                      | What it checks                                                   |
+| ----------- | ---------------------------- | ------------------------------ | ---------------------------------------------------------------- |
+| Wallet      | `mvn test`                   | JUnit 5, Mockito, MockMvc, H2  | Ledger balances to zero, overdraft/validation, HTTP codes        |
+| Drivers     | `python manage.py test`      | Django test runner + mongomock | Flexible document profiles, validation, CRUD, 404s               |
+| Tracking    | `cd server && npm test`      | Node built-in test runner      | TTL expiry, store ops, HTTP routing/validation                   |
+| Tracking UI | `cd client && npm test`      | Vitest + Testing Library       | Coordinate projection, live map rendering, error state           |
+| Metadata    | `npm test`                   | Node built-in test runner      | Cache invalidation, fallbacks, route responses, input validation |
 
-At the time of writing, the Drivers suite (9 tests), Tracking backend suite (10 tests), and Metadata suite (8 tests) execute and pass; the Wallet suite is standard Spring Boot testing runnable with Maven, and the Tracking UI suite runs with Vitest once `npm install` has fetched its dev dependencies.
+At the time of writing, the Drivers suite (9 tests), Tracking backend suite (10 tests), and Metadata suite (7 tests) execute and pass; the Wallet suite is standard Spring Boot testing runnable with Maven, and the Tracking UI suite runs with Vitest once `npm install` has fetched its dev dependencies.
 
 ---
 
@@ -148,12 +148,12 @@ and nowhere else.**
 Create four Lightsail instances (Ubuntu, Docker installed). They share a
 **private network** out of the box.
 
-| VM            | Runs                                   |
-|---------------|----------------------------------------|
-| `wallet-vm`   | Wallet service + its private MySQL      |
-| `drivers-vm`  | Drivers service + its private MongoDB   |
+| VM            | Runs                                                  |
+| ------------- | ----------------------------------------------------- |
+| `wallet-vm`   | Wallet service + its private MySQL                    |
+| `drivers-vm`  | Drivers service + its private MongoDB                 |
 | `tracking-vm` | Tracking service + Redis + React UI + **the gateway** |
-| `metadata-vm` | Metadata service + SQLite + Redis cache |
+| `metadata-vm` | Metadata service + SQLite + Redis cache               |
 
 ### Step 2 — One composer per VM
 
@@ -192,12 +192,12 @@ the private network. Point Lightsail's firewall accordingly.
 
 ---
 
-## When you should *not* do any of this
+## When you should _not_ do any of this
 
 Straight from the talk — microservices trade code complexity for operational
 complexity. Prefer a monolith when: the team is small, the domain boundaries are
 still unclear, you have no DevOps/monitoring yet, or you genuinely need strong
-consistency everywhere. Careem's original monolith was the *right first choice*.
+consistency everywhere. Careem's original monolith was the _right first choice_.
 Reach for a fleet of services when scale and independent teams make that first
 choice the bottleneck — not before.
 
