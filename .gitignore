@@ -29,6 +29,10 @@ venv/
 env/
 db.sqlite3
 db.sqlite3-journal
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 .pytest_cache/
 .mypy_cache/
 .coverage

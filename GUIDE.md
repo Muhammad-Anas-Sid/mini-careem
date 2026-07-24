@@ -2,14 +2,14 @@
 
 A tiny ride-hailing app, built the way Careem rebuilt itself: as a **fleet of
 small services**, each owning its own data, its own stack, and its own fate.
-This repository is the hands-on companion to the *"Microservices: a
-philosophically different way of solving modern software problems"* talk.
+This repository is the hands-on companion to the _"Microservices: a
+philosophically different way of solving modern software problems"_ talk.
 
 The point of the demo is a single idea from the talk:
 
 > **A shared database is a shared fate.** Real microservices each own their
-> store. So this system runs **three services on three completely different
-> stacks and three completely different databases** — and each choice is forced
+> store. So this system runs **four services on four completely different
+> stacks and four database topologies** — and each choice is forced
 > by the shape of its data, not by fashion.
 
 ---
@@ -27,10 +27,12 @@ flowchart TD
     GW -->|/api/wallet| W[Wallet Service<br/>Java · Spring · MySQL]
     GW -->|/api/drivers| D[Drivers Service<br/>Python · Django · MongoDB]
     GW -->|/api/tracking| T[Tracking Service<br/>Node · Redis]
+    GW -->|/api/metadata| M[Metadata Service<br/>Node · SQLite · Redis]
     GW -->|/| UI[React + Bootstrap UI]
     W --> WDB[(MySQL<br/>ACID ledger)]
     D --> DDB[(MongoDB<br/>documents)]
     T --> TDB[(Redis<br/>in-memory)]
+    M --> MDB[(SQLite + Redis<br/>source + cache)]
 ```
 
 </details>
@@ -41,13 +43,14 @@ APIs.
 
 ---
 
-## The three services, and why each stack is the *only* sane choice
+## The four services, and why each stack is the _only_ sane choice
 
-| Service    | Owns              | Stack                          | Store    | Why                                                                                 |
-|------------|-------------------|--------------------------------|----------|-------------------------------------------------------------------------------------|
-| **Wallet** | money / fares     | Java · Spring Boot             | MySQL    | Money needs ACID transactions and a double-entry ledger. Boring, battle-tested, relational. |
-| **Drivers**| driver profiles   | Python · Django                | MongoDB  | A bike, a car and a rickshaw driver share almost no fields. Profiles are documents, not rows. |
-| **Tracking**| live GPS location | JavaScript · Node + React      | Redis    | A GPS ping is stale in seconds. Persisting it wastes a database. Keep it in RAM with a TTL. |
+| Service      | Owns               | Stack                     | Store          | Why                                                                                                                 |
+| ------------ | ------------------ | ------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Wallet**   | money / fares      | Java · Spring Boot        | MySQL          | Money needs ACID transactions and a double-entry ledger. Boring, battle-tested, relational.                         |
+| **Drivers**  | driver profiles    | Python · Django           | MongoDB        | A bike, a car and a rickshaw driver share almost no fields. Profiles are documents, not rows.                       |
+| **Tracking** | live GPS location  | JavaScript · Node + React | Redis          | A GPS ping is stale in seconds. Persisting it wastes a database. Keep it in RAM with a TTL.                         |
+| **Metadata** | fare rates & surge | JavaScript · Node         | SQLite + Redis | Rush-hour traffic hits Redis RAM cache; SQLite acts as lightweight source of truth with write-through invalidation. |
 
 Each service is a self-contained project with its **own README** explaining its
 design in depth:
@@ -55,21 +58,21 @@ design in depth:
 - [`wallet-service/`](./wallet-service/README.md)
 - [`drivers-service/`](./drivers-service/README.md)
 - [`tracking-service/`](./tracking-service/README.md)
+- [`metadata-service/`](./metadata-service/README.md)
 
 ---
 
-## One ride, three services, three stores
+## One ride, four services, four stores
 
 When a rider in Karachi taps **"Book ride"**, the request fans out across the
 fleet, and each service touches only its own store:
 
-1. **Tracking** (Redis) finds nearby drivers from the latest live pings.
-2. **Drivers** (MongoDB) returns the matched driver's profile — vehicle, papers,
-   rating.
-3. **Wallet** (MySQL) moves the fare from the rider's wallet to the driver's, as
-   one balanced, atomic double-entry transaction.
+1. **Metadata** (Redis/SQLite) supplies current base fares, per-km rates, and surge multipliers.
+2. **Tracking** (Redis) finds nearby drivers from the latest live pings.
+3. **Drivers** (MongoDB) returns the matched driver's profile — vehicle, papers, rating.
+4. **Wallet** (MySQL) moves the fare from the rider's wallet to the driver's, as one balanced, atomic double-entry transaction.
 
-Three services, three databases, one ride — and no shared schema anywhere.
+Four services, four databases, one ride — and no shared schema anywhere.
 
 ---
 
@@ -81,16 +84,17 @@ You need **Docker** (with Compose). From the repository root:
 docker compose up --build
 ```
 
-This starts everything on one machine — all three services, their databases,
+This starts everything on one machine — all four services, their databases,
 the React UI, and the gateway — and wires them together:
 
-- App / UI:  <http://localhost:8080>
-- Wallet API:   <http://localhost:8080/api/wallet/health>
-- Drivers API:  <http://localhost:8080/api/drivers/health>
+- App / UI: <http://localhost:8080>
+- Wallet API: <http://localhost:8080/api/wallet/health>
+- Drivers API: <http://localhost:8080/api/drivers/health>
 - Tracking API: <http://localhost:8080/api/tracking/health>
+- Metadata API: <http://localhost:8080/api/metadata/health>
 
 > This all-in-one compose is a **convenience for local demos only**. In
-> production the services do *not* share a host — that would quietly recreate
+> production the services do _not_ share a host — that would quietly recreate
 > the monolith. See deployment below.
 
 ### Try it end to end
@@ -109,6 +113,10 @@ curl -s -XPOST localhost:8080/api/drivers/ -H 'Content-Type: application/json' \
 # send a GPS ping, then watch it on the map at http://localhost:8080
 curl -s -XPOST localhost:8080/api/tracking/pings -H 'Content-Type: application/json' \
   -d '{"driverId":"driver-1","lat":24.86,"lng":67.01}'
+
+# check fare rates, then update surge factor for peak hours
+curl -s localhost:8080/api/metadata/fare-config
+curl -s -XPUT localhost:8080/api/metadata/surge -H 'Content-Type: application/json' -d '{"peak_factor":1.5}'
 ```
 
 ---
@@ -118,17 +126,15 @@ curl -s -XPOST localhost:8080/api/tracking/pings -H 'Content-Type: application/j
 Every service is unit-tested and each suite runs **without any external
 database** (they use in-memory test doubles):
 
-| Service   | Command (in the service dir)          | Framework                      | What it checks                                            |
-|-----------|----------------------------------------|--------------------------------|-----------------------------------------------------------|
-| Wallet    | `mvn test`                             | JUnit 5, Mockito, MockMvc, H2  | Ledger balances to zero, overdraft/validation, HTTP codes |
-| Drivers   | `python manage.py test`                | Django test runner + mongomock | Flexible document profiles, validation, CRUD, 404s        |
-| Tracking  | `cd server && npm test`                | Node built-in test runner      | TTL expiry, store ops, HTTP routing/validation            |
-| Tracking UI | `cd client && npm test`              | Vitest + Testing Library       | Coordinate projection, live map rendering, error state    |
+| Service     | Command (in the service dir) | Framework                      | What it checks                                                   |
+| ----------- | ---------------------------- | ------------------------------ | ---------------------------------------------------------------- |
+| Wallet      | `mvn test`                   | JUnit 5, Mockito, MockMvc, H2  | Ledger balances to zero, overdraft/validation, HTTP codes        |
+| Drivers     | `python manage.py test`      | Django test runner + mongomock | Flexible document profiles, validation, CRUD, 404s               |
+| Tracking    | `cd server && npm test`      | Node built-in test runner      | TTL expiry, store ops, HTTP routing/validation                   |
+| Tracking UI | `cd client && npm test`      | Vitest + Testing Library       | Coordinate projection, live map rendering, error state           |
+| Metadata    | `npm test`                   | Node built-in test runner      | Cache invalidation, fallbacks, route responses, input validation |
 
-At the time of writing, the Drivers suite (9 tests) and the Tracking backend
-suite (10 tests) were executed and pass; the Wallet suite is standard Spring
-Boot testing runnable with Maven, and the Tracking UI suite runs with Vitest
-once `npm install` has fetched its dev dependencies.
+At the time of writing, the Drivers suite (9 tests), Tracking backend suite (10 tests), and Metadata suite (7 tests) execute and pass; the Wallet suite is standard Spring Boot testing runnable with Maven, and the Tracking UI suite runs with Vitest once `npm install` has fetched its dev dependencies.
 
 ---
 
@@ -137,16 +143,17 @@ once `npm install` has fetched its dev dependencies.
 The golden rule: **each service and its database live together on their own VM,
 and nowhere else.**
 
-### Step 1 — Create three instances
+### Step 1 — Create four instances
 
-Create three Lightsail instances (Ubuntu, Docker installed). They share a
+Create four Lightsail instances (Ubuntu, Docker installed). They share a
 **private network** out of the box.
 
-| VM            | Runs                                   |
-|---------------|----------------------------------------|
-| `wallet-vm`   | Wallet service + its private MySQL      |
-| `drivers-vm`  | Drivers service + its private MongoDB   |
+| VM            | Runs                                                  |
+| ------------- | ----------------------------------------------------- |
+| `wallet-vm`   | Wallet service + its private MySQL                    |
+| `drivers-vm`  | Drivers service + its private MongoDB                 |
 | `tracking-vm` | Tracking service + Redis + React UI + **the gateway** |
+| `metadata-vm` | Metadata service + SQLite + Redis cache               |
 
 ### Step 2 — One composer per VM
 
@@ -161,6 +168,8 @@ cd wallet-service && docker compose up -d --build
 cd drivers-service && docker compose up -d --build
 # on tracking-vm
 cd tracking-service && docker compose up -d --build
+# on metadata-vm
+cd metadata-service && docker compose up -d --build
 ```
 
 The entire deployment of a service is one command.
@@ -175,6 +184,7 @@ placeholder hosts with your instances' **private IPs**:
 upstream wallet   { server <wallet-vm private IP>:8081;  }
 upstream drivers  { server <drivers-vm private IP>:8082; }
 upstream tracking { server 127.0.0.1:8083;               }  # same VM
+upstream metadata { server <metadata-vm private IP>:8084;}
 ```
 
 Only the gateway's **port 80** faces the internet. Every service port stays on
@@ -182,12 +192,12 @@ the private network. Point Lightsail's firewall accordingly.
 
 ---
 
-## When you should *not* do any of this
+## When you should _not_ do any of this
 
 Straight from the talk — microservices trade code complexity for operational
 complexity. Prefer a monolith when: the team is small, the domain boundaries are
 still unclear, you have no DevOps/monitoring yet, or you genuinely need strong
-consistency everywhere. Careem's original monolith was the *right first choice*.
+consistency everywhere. Careem's original monolith was the _right first choice_.
 Reach for a fleet of services when scale and independent teams make that first
 choice the bottleneck — not before.
 
@@ -202,7 +212,8 @@ mini-careem/
 ├── gateway/                  # Nginx: the one front door (prod + local configs)
 ├── wallet-service/           # Java · Spring Boot · MySQL   (money)
 ├── drivers-service/          # Python · Django · MongoDB    (profiles)
-└── tracking-service/
-    ├── server/               # Node thin API over Redis     (live location)
-    └── client/               # React + Bootstrap live map UI
+├── tracking-service/
+│   ├── server/               # Node thin API over Redis     (live location)
+│   └── client/               # React + Bootstrap live map UI
+└── metadata-service/         # Node · SQLite · Redis        (fare & surge rates)
 ```

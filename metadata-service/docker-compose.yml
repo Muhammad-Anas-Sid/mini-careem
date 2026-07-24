@@ -1,0 +1,15 @@
+# Standalone compose for metadata-service + its private Redis cache.
+# Run with: docker compose up --build
+services:
+  metadata-redis:
+    image: redis:7-alpine
+
+  metadata:
+    build: .
+    ports:
+      - "8084:8084"
+    environment:
+      REDIS_URL: redis://metadata-redis:6379
+      PORT: 8084
+    depends_on:
+      - metadata-redis
